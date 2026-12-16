@@ -442,12 +442,22 @@ main.nb-contenu { overflow-x: clip; }
   .surprise-traineau { transform: translate(40vw, 0); }
   .surprise-flocons { display: none; }
 }
+
+/* ---------- Objets gagnés (jouets à lancer) ---------- */
+.jouets { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+.jouet {
+  position: absolute; left: 0; top: 0; width: 52px; height: 52px; line-height: 52px; text-align: center;
+  font-size: 44px; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
+  cursor: grab; will-change: transform; filter: drop-shadow(0 4px 4px rgba(0,0,0,.35));
+}
+.jouet.tenu { cursor: grabbing; filter: drop-shadow(0 10px 8px rgba(0,0,0,.35)); }
+.cadeau:has(.nb-reussi) .cadeau-etat::before { content: attr(data-objet); margin-right: 4px; }
 </style>
 
 <section class="nb-entete" data-id="tp02noel" data-fichier="TP02_conditions_noel" data-titre="TP 2 – Booléens et instructions conditionnelles">
   <h1>🎄 TP 2 – Booléens et instructions conditionnelles</h1>
   <p class="objectifs">Objectifs : écrire des comparaisons, combiner des conditions avec <code>and</code>, <code>or</code>, <code>not</code>, et faire réagir un programme différemment selon les cas avec <code>if</code>, <code>elif</code>, <code>else</code>. Les lutins du Père Noël ont besoin de toi !</p>
-  <p class="objectifs">🎁 Chaque exercice est caché dans un cadeau. Pour l'ouvrir, clique dessus, garde le bouton enfoncé et fais glisser la souris. Fais pareil sur le bandeau du cadeau ouvert pour le refermer. Tu peux ouvrir les cadeaux dans l'ordre que tu veux.</p>
+  <p class="objectifs">🎁 Chaque exercice est caché dans un cadeau. Pour l'ouvrir, clique dessus, garde le bouton enfoncé et fais glisser la souris. Fais pareil sur le bandeau du cadeau ouvert pour le refermer. Tu peux ouvrir les cadeaux dans l'ordre que tu veux. Chaque exercice validé libère l'objet caché dans son cadeau : attrape-le, lance-le !</p>
 </section>
 
 <!-- ============================================================ -->
@@ -1094,6 +1104,182 @@ print("  Joyeux Noël !")
       } else ouvrir(0, -1);
     });
   });
+
+  /* ---------- Objets gagnés : un jouet par cadeau, à attraper et lancer ---------- */
+  const OBJETS = ["🔔", "⭐", "⛄", "🧦", "🍪", "🦌", "🎄", "🍭", "🧸", "🛷", "🎅"];
+  const R = 26;                 // rayon d'un objet (px)
+  const GRAVITE = 2000;         // px/s²
+  const REBOND = 0.6;           // coefficient de restitution sur les bords
+  const VMAX = 4000;            // vitesse maximale d'un lancer (px/s)
+  const mouvementReduit = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calque = document.createElement("div");
+  calque.className = "jouets";
+  document.body.appendChild(calque);
+  const jouets = [];
+  let enMarche = false, dernier = 0, calme = 0;
+
+  function creerJouet(emoji, x, y, vx, vy) {
+    const el = document.createElement("span");
+    el.className = "jouet";
+    el.textContent = emoji;
+    calque.appendChild(el);
+    const j = { el: el, x: x, y: y, vx: vx, vy: vy, a: 0, va: vx / R * 0.5, tenu: false, hist: [], dx: 0, dy: 0 };
+    jouets.push(j);
+    el.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch (err) { }
+      j.tenu = true; el.classList.add("tenu");
+      j.dx = e.clientX - j.x; j.dy = e.clientY - j.y;
+      j.vx = j.vy = 0; j.va = 0;
+      j.hist = [{ t: performance.now(), x: e.clientX, y: e.clientY }];
+      reveiller();
+    });
+    el.addEventListener("pointermove", function (e) {
+      if (!j.tenu) return;
+      j.x = e.clientX - j.dx; j.y = e.clientY - j.dy;
+      const now = performance.now();
+      j.hist.push({ t: now, x: e.clientX, y: e.clientY });
+      while (j.hist.length > 2 && now - j.hist[0].t > 90) j.hist.shift();
+      reveiller();
+    });
+    function lacher() {
+      if (!j.tenu) return;
+      j.tenu = false; el.classList.remove("tenu");
+      const h = j.hist, n = h.length;
+      if (n >= 2) {
+        const dt = Math.max((h[n - 1].t - h[0].t) / 1000, 0.016);
+        j.vx = (h[n - 1].x - h[0].x) / dt;
+        j.vy = (h[n - 1].y - h[0].y) / dt;
+        const v = Math.hypot(j.vx, j.vy);
+        if (v > VMAX) { j.vx *= VMAX / v; j.vy *= VMAX / v; }
+        j.va = j.vx / R * 0.4;
+      }
+      reveiller();
+    }
+    el.addEventListener("pointerup", lacher);
+    el.addEventListener("pointercancel", lacher);
+    dessiner(j);
+    reveiller();
+    return j;
+  }
+
+  function dessiner(j) {
+    j.el.style.transform = "translate(" + (j.x - R).toFixed(1) + "px," + (j.y - R).toFixed(1) + "px) rotate(" + j.a.toFixed(3) + "rad)";
+  }
+
+  function reveiller() {
+    calme = 0;
+    if (enMarche) return;
+    enMarche = true;
+    dernier = performance.now();
+    requestAnimationFrame(pas);
+  }
+
+  function pas(t) {
+    const dt = Math.min((t - dernier) / 1000, 1 / 30);
+    dernier = t;
+    const W = window.innerWidth, H = window.innerHeight;
+    let vitesseMax = 0;
+    jouets.forEach(function (j) {
+      if (j.tenu) {
+        j.x = Math.min(Math.max(j.x, R), W - R);
+        j.y = Math.min(Math.max(j.y, R), H - R);
+        return;
+      }
+      j.vy += GRAVITE * dt;
+      j.x += j.vx * dt; j.y += j.vy * dt;
+      if (j.x < R) { j.x = R; if (j.vx < 0) j.vx = -j.vx * REBOND; }
+      if (j.x > W - R) { j.x = W - R; if (j.vx > 0) j.vx = -j.vx * REBOND; }
+      if (j.y < R) { j.y = R; if (j.vy < 0) j.vy = -j.vy * REBOND; }
+      if (j.y >= H - R) {
+        j.y = H - R;
+        if (j.vy > 0) j.vy = -j.vy * REBOND;
+        if (Math.abs(j.vy) < 80) j.vy = 0;
+        j.vx *= Math.max(0, 1 - 4 * dt);            // frottement au sol
+        j.va = j.vx / R;                             // il roule
+      } else {
+        j.va *= Math.max(0, 1 - 0.5 * dt);
+      }
+      j.a += j.va * dt;
+    });
+    // collisions entre objets (cercles)
+    for (let i = 0; i < jouets.length; i++) {
+      for (let k = i + 1; k < jouets.length; k++) {
+        const A = jouets[i], B = jouets[k];
+        let nx = B.x - A.x, ny = B.y - A.y;
+        const d = Math.hypot(nx, ny);
+        if (d >= 2 * R) continue;
+        if (d < 0.01) { nx = 1; ny = 0; } else { nx /= d; ny /= d; }
+        const chevauche = 2 * R - d;
+        const mA = A.tenu ? 0 : 1, mB = B.tenu ? 0 : 1;   // un objet tenu ne recule pas
+        if (mA + mB === 0) continue;
+        A.x -= nx * chevauche * mA / (mA + mB); A.y -= ny * chevauche * mA / (mA + mB);
+        B.x += nx * chevauche * mB / (mA + mB); B.y += ny * chevauche * mB / (mA + mB);
+        const vn = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny;
+        if (vn < 0) {
+          const imp = -(1 + 0.4) * vn / (mA + mB);
+          A.vx -= imp * nx * mA; A.vy -= imp * ny * mA;
+          B.vx += imp * nx * mB; B.vy += imp * ny * mB;
+        }
+      }
+    }
+    jouets.forEach(function (j) {
+      if (!j.tenu) {
+        j.x = Math.min(Math.max(j.x, R), W - R);
+        j.y = Math.min(Math.max(j.y, R), H - R);
+        vitesseMax = Math.max(vitesseMax, Math.hypot(j.vx, j.vy));
+      } else vitesseMax = Infinity;
+      dessiner(j);
+    });
+    // tout est immobile depuis un moment : on arrête la boucle (économie de calcul)
+    calme = vitesseMax < 12 ? calme + 1 : 0;
+    if (calme > 40) {
+      jouets.forEach(function (j) { if (!j.tenu) { j.vx = j.vy = 0; j.va = 0; } });
+      enMarche = false;
+      return;
+    }
+    requestAnimationFrame(pas);
+  }
+  window.addEventListener("resize", reveiller);
+  window.nbJouets = jouets;     // pour les tests
+
+  // Un objet par exercice : il jaillit du cadeau à la validation,
+  // ou retombe du haut de l'écran si l'exercice était déjà validé à l'ouverture du TP.
+  let pret = false;
+  const gagne = new Set();
+  function liberer(exo, k, depuisCadeau) {
+    if (gagne.has(k)) return;
+    gagne.add(k);
+    const W = window.innerWidth, H = window.innerHeight;
+    const cadeau = exo.closest(".cadeau");
+    const scene = cadeau && cadeau.querySelector(".cadeau-scene");
+    if (depuisCadeau && scene) {
+      const r = scene.getBoundingClientRect();
+      const x = Math.min(Math.max(r.left + r.width / 2 + (Math.random() * 120 - 60), R), W - R);
+      const y = Math.min(Math.max(r.top + 20, R), H - R);
+      etincelles(scene);
+      if (mouvementReduit) creerJouet(OBJETS[k], x, H - R, 0, 0);
+      else creerJouet(OBJETS[k], x, y, Math.random() * 800 - 400, -1100 - Math.random() * 400);
+    } else {
+      const x = R + Math.random() * (W - 2 * R);
+      creerJouet(OBJETS[k], x, mouvementReduit ? H - R : R + Math.random() * 60, Math.random() * 300 - 150, 0);
+    }
+  }
+  exosNormaux.forEach(function (exo, k) {
+    const etat = exo.closest(".cadeau") && exo.closest(".cadeau").querySelector(".cadeau-etat");
+    if (etat) etat.dataset.objet = OBJETS[k];
+    new MutationObserver(function () {
+      if (exo.classList.contains("nb-reussi")) liberer(exo, k, pret);
+    }).observe(exo, { attributes: true, attributeFilter: ["class"] });
+  });
+  function demarrer() {
+    // exercices déjà validés (travail sauvegardé) : leurs objets retombent du haut
+    exosNormaux.forEach(function (exo, k) { if (exo.classList.contains("nb-reussi")) liberer(exo, k, false); });
+    pret = true;
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(demarrer, 300); });
+  else setTimeout(demarrer, 300);
 })();
 </script>
 
